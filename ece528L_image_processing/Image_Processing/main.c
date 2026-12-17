@@ -37,6 +37,7 @@
  *
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include "msp.h"
@@ -62,11 +63,26 @@
 static uint16_t cat_edges[CAT_WIDTH * CAT_HEIGHT];
 */
 
-//I am going to try to put all of the tasks in here
-//by using the buttons :P
+
+/*I am going to try to put all of the tasks in here
+ * by using the buttons :p
+ *
+ * @brief maybe I will explain how this works here mkayy
+ * ok so when you set line 80 to 0 it will make S2 show the
+ * edges on every press when it is set to 1 S2 will alternate
+ * between edges and the name screen
+ * For the special feature on line 85 when you set it to 0 it
+ * will show my actual name and 1 will show the reference XD
+ * */
+
 
 //Set to 0 for Task 6.1 or 1 for Task 6.2, then rebuild and flash
 #define ENABLE_TASK_6_2     1
+
+//Adding cool feature (Will use fn and ln as default)
+//But if set to 1 what will happen :o
+//set 0 for actual name set 1 for speacial feature
+#define DISPLAY_NICKNAME 	0
 
 //Get_Buttons_Status() returns these pin bits high when relased
 #define S1_MASK      0x02
@@ -74,10 +90,10 @@ static uint16_t cat_edges[CAT_WIDTH * CAT_HEIGHT];
 #define  BUTTON_MASK    (S1_MASK | S2_MASK)
 
 #define NUMBER_OF_IMAGES        2
-static const uint16_t *const images[NUMBER_OF_IMAGES] = {cat, pikachu}
+static const uint16_t *const images[NUMBER_OF_IMAGES] = {cat, pikachu};
 
 //Reuse SRAM buffer for whichever image is selected.
-static uint16_t *const images[CAT_WIDTH * CAT_HEIGHT];
+static uint16_t edge_image[CAT_WIDTH * CAT_HEIGHT];
 
 /**
  * @brief Displays a cat-sized image centered on a black screen, with a label at the top.
@@ -90,7 +106,7 @@ static uint16_t *const images[CAT_WIDTH * CAT_HEIGHT];
  *
  * @return None
  */
-void Display_Cat_Image(const uint16_t *image, char *label)
+void Display_Image(const uint16_t *image, char *label)
 {
     // Center the image: leave (screen height - image height) / 2 rows above it
     int16_t x = (ST7735_TFTWIDTH - CAT_WIDTH) / 2;
@@ -219,14 +235,18 @@ void Shapes_Test()
 /**
  * @brief Draws the first and last name in black on the upper white half
  * and fills the lower half with my favorite color right now (pink :o)
- * also I want to use Cry Baby(lil peep reference) instead of my name
- * if that is ok >:D I think my name might be too long as well I am not
- * completely sure though tbh
+ * also speacial feature is Cry Baby(lil peep reference) instead of my name
+ * if that is ok >:D (only when enabled ofc)
  * **/
 static void Display_Name_And_Color(void)
 {
+#if DISPLAY_NICKNAME
     const char first_name[] = "Cry";
     const char last_name[] = "Baby";
+#else
+    const char first_name[] = "Erendira";
+    const char last_name[] = "Miranda";
+#endif
     const uint16_t favorite_color = ST7735_Color565(255, 109, 180);
     const int16_t half_height = ST7735_TFTHEIGHT / 2;
 
@@ -234,7 +254,7 @@ static void Display_Name_And_Color(void)
 
     for(int i = 0; first_name[i] != '\0'; i++)
     {
-        ST7735_DrawCharS(4 + (i * 12), 20, first_name[1],
+        ST7735_DrawCharS(4 + (i * 12), 20, first_name[i],
                          ST7735_BLACK, ST7735_WHITE, 2);
     }
 
@@ -244,7 +264,7 @@ static void Display_Name_And_Color(void)
                          ST7735_BLACK, ST7735_WHITE, 2);
     }
 
-    ST7735_FillRect(0, half_height, ST7735_TFWIDTH, half_height, favorite_color);
+    ST7735_FillRect(0, half_height, ST7735_TFTWIDTH, half_height, favorite_color);
 }
 #endif
 
@@ -334,12 +354,12 @@ int main(void)
 #endif
 
        printf("Displaying original image\n");
-       Display_image(images[image_index], "Current: Original");
+       Display_Image(images[image_index], "Current: Original");
        LED1_Output(0);
 
        while(1)
        {
-           const uint8_t sample = Get_Button_Status();
+           const uint8_t sample = Get_Buttons_Status();
            uint8_t new_presses = 0;
 
            //require two matching samples to accept press or release
@@ -350,7 +370,7 @@ int main(void)
            }
            previous_sample = sample;
 
-           //if both buttons are newly pressed in this sample, give S1 priority
+           //Give S1 priority if both buttons are pressed together
            if((new_presses & S1_MASK) != 0)
            {
                image_index = (image_index + 1) % NUMBER_OF_IMAGES;
@@ -358,10 +378,11 @@ int main(void)
                Display_Image(images[image_index], "Current: Original");
                LED1_Output(0);
 #if ENABLE_TASK_6_2
+               //Shows edges for the newly selected image on next S2 press
                show_name_on_next_s2 = false;
 #endif
            }
-           else if ((new_presses % S2_MASK) != 0)
+           else if ((new_presses & S2_MASK) != 0)
            {
 #if ENABLE_TASK_6_2
                if(show_name_on_next_s2)
@@ -369,15 +390,14 @@ int main(void)
                    printf("Displaying name and favorite color\n");
                    Display_Name_And_Color();
                }
-           }
-           else
+               else
 #endif
-           {
-               printf("Applying Sobel edge detection\n");
-               Edge_Detection_Sobel(images[image_index], edge_image, CAT_WIDTH, CAT_HEIGHT);
-               Display_Image(edge_image, "Current: Edges");
-           }
-           LED1_Output(1);
+               {
+            	   printf("Applying Sobel edge detection\n");
+            	   Edge_Detection_Sobel(images[image_index], edge_image, CAT_WIDTH, CAT_HEIGHT);
+            	   Display_Image(edge_image, "Current: Edges");
+               }
+               LED1_Output(1);
 #if ENABLE_TASK_6_2
            show_name_on_next_s2 = !show_name_on_next_s2;
 #endif
