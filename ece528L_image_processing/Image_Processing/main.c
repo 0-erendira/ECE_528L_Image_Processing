@@ -46,8 +46,10 @@
 #include "inc/EUSCI_A0_UART.h"
 #include "inc/ST7735.h"
 #include "inc/cat.h"
+#include "inc/pikachu.h"
 #include "inc/Edge_Detection.h"
 
+/*
 // Values returned by Get_Buttons_Status() (the buttons are active low)
 #define S1_PRESSED          0x10    // P1.1 pressed, P1.4 not pressed
 #define S2_PRESSED          0x02    // P1.1 not pressed, P1.4 pressed
@@ -58,6 +60,24 @@
 
 // Edge-detected version of the cat image (128 x 142 x 2 bytes = 36 KB of RAM)
 static uint16_t cat_edges[CAT_WIDTH * CAT_HEIGHT];
+*/
+
+//I am going to try to put all of the tasks in here
+//by using the buttons :P
+
+//Set to 0 for Task 6.1 or 1 for Task 6.2, then rebuild and flash
+#define ENABLE_TASK_6_2     1
+
+//Get_Buttons_Status() returns these pin bits high when relased
+#define S1_MASK      0x02
+#define S2_MASK      0x10
+#define  BUTTON_MASK    (S1_MASK | S2_MASK)
+
+#define NUMBER_OF_IMAGES        2
+static const uint16_t *const images[NUMBER_OF_IMAGES] = {cat, pikachu}
+
+//Reuse SRAM buffer for whichever image is selected.
+static uint16_t *const images[CAT_WIDTH * CAT_HEIGHT];
 
 /**
  * @brief Displays a cat-sized image centered on a black screen, with a label at the top.
@@ -195,6 +215,45 @@ void Shapes_Test()
     Clock_Delay1ms(3000);
 }
 
+#if ENABLE_TASK_6_2
+/**
+ * @brief Draws the first and last name in black on the upper white half
+ * and fills the lower half with my favorite color right now (pink :o)
+ * also I want to use Cry Baby(lil peep reference) instead of my name
+ * if that is ok >:D I think my name might be too long as well I am not
+ * completely sure though tbh
+ * **/
+static void Display_Name_And_Color(void)
+{
+    const char first_name[] = "Cry";
+    const char last_name[] = "Baby";
+    const uint16_t favorite_color = ST7735_Color565(255, 109, 180);
+    const int16_t half_height = ST7735_TFTHEIGHT / 2;
+
+    ST7735_FillRect(0, 0, ST7735_TFTWIDTH, half_height, ST7735_WHITE);
+
+    for(int i = 0; first_name[i] != '\0'; i++)
+    {
+        ST7735_DrawCharS(4 + (i * 12), 20, first_name[1],
+                         ST7735_BLACK, ST7735_WHITE, 2);
+    }
+
+    for(int i = 0; last_name[i] != '\0'; i++)
+    {
+        ST7735_DrawCharS(4 + (i * 12), 44, last_name[i],
+                         ST7735_BLACK, ST7735_WHITE, 2);
+    }
+
+    ST7735_FillRect(0, half_height, ST7735_TFWIDTH, half_height, favorite_color);
+}
+#endif
+
+/*
+ * @brief Initialize the board, run the LCD tests, and poll S1 and S2
+ *
+ * S1 selects the next original image. S2 shows its Sobel edges and , in
+ * Task 6.2 mode, alternates between the edges and the name-and-color screen.
+ * */
 int main(void)
 {
     // Ensure that interrupts are disabled during initialization
@@ -229,7 +288,7 @@ int main(void)
 
     printf("Shapes test\n");
     Shapes_Test();
-
+/*
     // Main test: Compute the edge-detected image once, and then switch between the
     // original and the edge-detected image with the push buttons
     printf("Applying Sobel edge detection\n");
@@ -266,5 +325,64 @@ int main(void)
         }
 
         Clock_Delay1ms(10);
+*/
+        unsigned int image_index = 0;
+        uint8_t previous_sample = BUTTON_MASK;
+        uint8_t stable_buttons = BUTTON_MASK;
+#if  ENABLE_TASK_6_2
+       bool show_name_on_next_s2 = false;
+#endif
+
+       printf("Displaying original image\n");
+       Display_image(images[image_index], "Current: Original");
+       LED1_Output(0);
+
+       while(1)
+       {
+           const uint8_t sample = Get_Button_Status();
+           uint8_t new_presses = 0;
+
+           //require two matching samples to accept press or release
+           if(sample == previous_sample)
+           {
+               new_presses = stable_buttons & ~sample;
+               stable_buttons = sample;
+           }
+           previous_sample = sample;
+
+           //if both buttons are newly pressed in this sample, give S1 priority
+           if((new_presses & S1_MASK) != 0)
+           {
+               image_index = (image_index + 1) % NUMBER_OF_IMAGES;
+               printf("Displaying original image\n");
+               Display_Image(images[image_index], "Current: Original");
+               LED1_Output(0);
+#if ENABLE_TASK_6_2
+               show_name_on_next_s2 = false;
+#endif
+           }
+           else if ((new_presses % S2_MASK) != 0)
+           {
+#if ENABLE_TASK_6_2
+               if(show_name_on_next_s2)
+               {
+                   printf("Displaying name and favorite color\n");
+                   Display_Name_And_Color();
+               }
+           }
+           else
+#endif
+           {
+               printf("Applying Sobel edge detection\n");
+               Edge_Detection_Sobel(images[image_index], edge_image, CAT_WIDTH, CAT_HEIGHT);
+               Display_Image(edge_image, "Current: Edges");
+           }
+           LED1_Output(1);
+#if ENABLE_TASK_6_2
+           show_name_on_next_s2 = !show_name_on_next_s2;
+#endif
+       }
+
+       Clock_Delay1ms(10);
     }
 }
